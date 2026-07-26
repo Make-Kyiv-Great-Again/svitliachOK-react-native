@@ -4,9 +4,18 @@ A React Native mobile application for navigating Kyiv safely during power outage
 
 ## Screenshots
 
-| Inspect | Safe Paths | Save Locations |
-| :---: | :---: | :---: |
-| ![Screen 1](res/inspect.png) | ![Screen 2](res/route.png) | ![Screen 3](res/save.jpeg) |
+<table>
+<tr>
+<td align="center"><b>Inspect</b></td>
+<td align="center"><b>Safe Paths</b></td>
+<td align="center"><b>Save Locations</b></td>
+</tr>
+<tr>
+<td><img src="res/inspect.PNG" width="250"></td>
+<td><img src="res/route.PNG" width="250"></td>
+<td><img src="res/save.jpeg" width="250"></td>
+</tr>
+</table>
 
 ## Features
 
