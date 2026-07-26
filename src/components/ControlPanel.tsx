@@ -2,42 +2,43 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppStore, TransportMode, RoutePreference } from '../store/useAppStore';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../theme/useTheme';
+import { RoutePlace } from '../types/routing';
 
 interface ControlPanelProps {
-  distance?: number;
-  duration?: number;
-  routeStatus?: 'SAFE' | 'UNKNOWN' | 'DANGER';
-  hasAlternative?: boolean;
-  onSwapRoute?: () => void;
+  quickDuration?: number;
+  quickDistance?: number;
+  safeDuration?: number;
+  safeDistance?: number;
+  selectedPlace?: RoutePlace | null;
   onClear: () => void;
-  onRebuild: () => void;
 }
 
-export const ControlPanel: React.FC<ControlPanelProps> = ({ distance, duration, routeStatus, hasAlternative, onSwapRoute, onClear, onRebuild }) => {
+export const ControlPanel: React.FC<ControlPanelProps> = ({
+  quickDuration,
+  quickDistance,
+  safeDuration,
+  safeDistance,
+  selectedPlace,
+  onClear,
+}) => {
   const insets = useSafeAreaInsets();
-  const { 
-    transportMode, 
-    setTransportMode,
-  } = useAppStore();
   const { t } = useTranslation();
   const { colors } = useTheme();
 
-  const handleModeChange = (mode: TransportMode) => {
-    setTransportMode(mode);
-    onRebuild();
-  };
-  
-  const formatDistance = (meters?: number) => {
-    if (!meters) return '-- ' + t('controlPanel.metrics.kilometers');
-    return (meters / 1000).toFixed(1) + ' ' + t('controlPanel.metrics.kilometers');
-  };
+  const formatTimeAndDistance = (seconds?: number, meters?: number) => {
+    if (seconds === undefined || isNaN(seconds)) return '-- ' + t('controlPanel.metrics.minutes');
+    const minutesText = Math.ceil(seconds / 60) + ' ' + t('controlPanel.metrics.minutes');
+    if (meters === undefined || isNaN(meters) || meters === 0) return minutesText;
 
-  const formatTime = (seconds?: number) => {
-    if (!seconds) return '-- ' + t('controlPanel.metrics.minutes');
-    return Math.ceil(seconds / 60) + ' ' + t('controlPanel.metrics.minutes');
+    let distanceText = '';
+    if (meters >= 1000) {
+      distanceText = `${(meters / 1000).toFixed(1)} ${t('controlPanel.metrics.kilometers')}`;
+    } else {
+      distanceText = `${Math.round(meters)} m`;
+    }
+    return `${minutesText} (${distanceText})`;
   };
 
   return (
@@ -53,65 +54,52 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({ distance, duration, 
         </TouchableOpacity>
       </View>
 
-      {/* Route Status Banner */}
-      {routeStatus === 'SAFE' ? (
-        <View style={[styles.bannerContainer, { backgroundColor: '#10b98120', borderColor: '#10b981' }]}>
-          <Ionicons name="checkmark-circle" size={20} color="#10b981" />
-          <Text style={[styles.bannerText, { color: '#10b981' }]}>The path is fully illuminated and safe</Text>
+      <View style={[styles.statsBox, { backgroundColor: colors.background }]}>
+        <View style={styles.routeRow}>
+          <View style={styles.labelCol}>
+            <View style={[styles.bullet, { backgroundColor: '#F59E0B' }]} />
+            <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>{t('controlPanel.quickRoute')}</Text>
+          </View>
+          <Text style={[styles.rowValue, { color: colors.textSecondary }]}>{formatTimeAndDistance(quickDuration, quickDistance)}</Text>
         </View>
-      ) : hasAlternative ? (
-        <TouchableOpacity 
-          style={[styles.bannerContainer, { backgroundColor: '#f59e0b20', borderColor: '#f59e0b' }]}
-          onPress={onSwapRoute}
-        >
-          <Ionicons name="flash" size={20} color="#f59e0b" />
-          <Text style={[styles.bannerText, { color: '#f59e0b' }]}>Found a lighter path. Tap to view.</Text>
-        </TouchableOpacity>
-      ) : routeStatus ? (
-        <View style={[styles.bannerContainer, { backgroundColor: colors.surfaceOpaque, borderColor: colors.border }]}>
-          <Ionicons name="warning" size={20} color={colors.textSecondary} />
-          <Text style={[styles.bannerText, { color: colors.textSecondary }]}>Path has gray zones. No alternative found.</Text>
+
+        <View style={styles.routeRow}>
+          <View style={styles.labelCol}>
+            <View style={[styles.bullet, { backgroundColor: '#10B981' }]} />
+            <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>{t('controlPanel.safeRoute')}</Text>
+          </View>
+          <Text style={[styles.rowValue, { color: colors.textSecondary }]}>{formatTimeAndDistance(safeDuration, safeDistance)}</Text>
         </View>
-      ) : null}
-      
-      <View style={styles.buttonRow}>
-        <TouchableOpacity 
-          style={[
-            styles.modeButton, 
-            { backgroundColor: colors.surface, borderColor: colors.border },
-            transportMode === 'Driving' && [styles.activeModeButton, { borderColor: colors.primary, backgroundColor: colors.primaryDim }]
-          ]}
-          onPress={() => handleModeChange('Driving')}
-        >
-          <Ionicons name="car-outline" size={18} color={transportMode === 'Driving' ? colors.primary : colors.textSecondary} />
-          <Text style={[styles.modeText, { color: colors.textSecondary }, transportMode === 'Driving' && { color: colors.primary }]}>{t('controlPanel.mode.driving')}</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity 
-          style={[
-            styles.modeButton,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-            transportMode === 'Walking' && [styles.activeModeButton, { borderColor: colors.primary, backgroundColor: colors.primaryDim }]
-          ]}
-          onPress={() => handleModeChange('Walking')}
-        >
-          <Ionicons name="walk-outline" size={18} color={transportMode === 'Walking' ? colors.primary : colors.textSecondary} />
-          <Text style={[styles.modeText, { color: colors.textSecondary }, transportMode === 'Walking' && { color: colors.primary }]}>{t('controlPanel.mode.walking')}</Text>
-        </TouchableOpacity>
+
+
       </View>
 
-      <View style={[styles.statsBox, { backgroundColor: colors.background }]}>
-        <View style={styles.statsRow}>
-          <View style={styles.statCol}>
-            <Text style={[styles.statLabel, { color: colors.textSecondary }]}>{t('controlPanel.metrics.distance').toUpperCase()}</Text>
-            <Text style={[styles.statValue, { color: colors.textPrimary }]}>{formatDistance(distance)}</Text>
+      {selectedPlace && (
+        <View style={[styles.statsBox, styles.businessBox, { backgroundColor: colors.background }]}>
+          <View style={styles.businessHeader}>
+            <Text style={[styles.bizName, { color: colors.textPrimary }]}>{selectedPlace.name || 'Unnamed Place'}</Text>
+            <Text style={[styles.bizType, { color: colors.textSecondary }]}>
+              {selectedPlace.type ? (selectedPlace.type.charAt(0).toUpperCase() + selectedPlace.type.slice(1)) : 'Business'}
+            </Text>
           </View>
-          <View style={styles.statCol}>
-            <Text style={[styles.statLabel, { color: colors.textSecondary }]}>{t('controlPanel.metrics.duration').toUpperCase()}</Text>
-            <Text style={[styles.statValue, { color: colors.textPrimary }]}>{formatTime(duration)}</Text>
+
+          <View style={[styles.routeRow, styles.businessBorder, { borderTopColor: colors.divider || '#f2f2f7' }]}>
+            <View style={styles.labelCol}>
+              <View style={[styles.bullet, { backgroundColor: '#10B981' }]} />
+              <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>Has electricity</Text>
+            </View>
+            <Text style={[styles.rowValue, { color: colors.textSecondary }]}>Yes</Text>
+          </View>
+
+          <View style={styles.routeRow}>
+            <View style={styles.labelCol}>
+              <View style={[styles.bullet, { backgroundColor: '#10B981' }]} />
+              <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>Has Wi-Fi</Text>
+            </View>
+            <Text style={[styles.rowValue, { color: colors.textSecondary }]}>Yes</Text>
           </View>
         </View>
-      </View>
+      )}
     </View>
   );
 };
@@ -149,73 +137,58 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buttonRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-    gap: 8,
-  },
-  modeButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    gap: 6,
-  },
-  activeModeButton: {
-    borderColor: '#F59E0B',
-    backgroundColor: '#fff7ed',
-  },
-  modeText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#64748b',
-  },
-  activeModeText: {
-    color: '#F59E0B',
-  },
   statsBox: {
     backgroundColor: '#f8fafc',
     borderRadius: 16,
     padding: 16,
   },
-  statsRow: {
+  routeRow: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
-  },
-  statCol: {
+    justifyContent: 'space-between',
     alignItems: 'center',
+    paddingVertical: 8,
   },
-  statLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#94a3b8',
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  statValue: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0f172a',
-  },
-  bannerContainer: {
+  labelCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginBottom: 16,
     gap: 8,
   },
-  bannerText: {
+  bullet: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  rowLabel: {
     fontSize: 14,
     fontWeight: '600',
-  }
+  },
+  rowValue: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  lampsBorder: {
+    marginTop: 4,
+    paddingTop: 8,
+    borderTopWidth: 1,
+  },
+  businessBox: {
+    marginTop: 12,
+  },
+  businessHeader: {
+    marginBottom: 8,
+  },
+  bizName: {
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  bizType: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  businessBorder: {
+    marginTop: 4,
+    paddingTop: 8,
+    borderTopWidth: 1,
+  },
 });

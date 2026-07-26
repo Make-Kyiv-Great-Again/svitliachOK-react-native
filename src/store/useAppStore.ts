@@ -5,7 +5,7 @@ import * as Network from 'expo-network';
 import { BuildingPolygon, SavedLocation } from '../types/api';
 import { fetchBuildingsInRegion } from '../api/client';
 
-export type TransportMode = 'Driving' | 'Walking';
+export type TransportMode = 'Walking';
 export type RoutePreference = 'Fastest' | 'Illuminated';
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -36,7 +36,7 @@ export const useAppStore = create<AppState>()(
       lastSyncTime: null,
       isOnline: true,
       isSyncing: false,
-      transportMode: 'Driving',
+      transportMode: 'Walking',
       routePreference: 'Fastest',
       themePreference: 'system',
       savedLocations: [],
@@ -72,13 +72,13 @@ export const useAppStore = create<AppState>()(
         try {
           set({ isSyncing: true });
           const polygons = await fetchBuildingsInRegion(south, west, north, east);
-          
+
           // Merge with existing polygons to act as a cache
           const existing = get().buildingPolygons;
           const mergedMap = new Map();
           existing.forEach(p => mergedMap.set(p.id, p));
           polygons.forEach(p => mergedMap.set(p.id, p));
-          
+
           set({
             buildingPolygons: Array.from(mergedMap.values()),
             lastSyncTime: Date.now(),

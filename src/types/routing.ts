@@ -1,29 +1,24 @@
 import { LatLng } from 'react-native-maps';
 
-export interface RouteSegment {
-  coordinates: LatLng[];
-  status: 'SAFE' | 'UNKNOWN' | 'DANGER';
-}
-
-export interface RouteLamp {
-  latitude: number;
-  longitude: number;
-  status: 'SAFE' | 'UNKNOWN' | 'DANGER';
-}
-
 export interface RouteResult {
-  coordinates: LatLng[];
-  segments: RouteSegment[];
-  lamps?: RouteLamp[];
+  polylines: LatLng[][];
   distance: number; // in meters
   duration: number; // in seconds
-  status: 'SAFE' | 'UNKNOWN' | 'DANGER';
+  geojsonFeatures: any[];
+}
+
+export interface RoutePlace {
+  id: number;
+  type: string;
+  lat: number;
+  lng: number;
+  name: string;
+  metadata?: any;
 }
 
 export const EMPTY_ROUTE: RouteResult = {
-  coordinates: [],
-  segments: [],
+  polylines: [],
   distance: 0,
   duration: 0,
-  status: 'UNKNOWN',
+  geojsonFeatures: [],
 };

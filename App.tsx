@@ -3,10 +3,14 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MapScreen } from './src/screens/MapScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
-import { StatusBar } from 'react-native';
+import { StatusBar, LogBox } from 'react-native';
 import './src/i18n';
 
 import { useTheme } from './src/theme/useTheme';
+
+LogBox.ignoreLogs([
+  'Maximum call stack size exceeded',
+]);
 
 const Stack = createNativeStackNavigator();
 

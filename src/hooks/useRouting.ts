@@ -1,29 +1,61 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { LatLng } from 'react-native-maps';
+import * as turf from '@turf/turf';
 import { BuildingPolygon } from '../types/api';
-import { RouteResult, EMPTY_ROUTE } from '../types/routing';
-import { calculateRoute } from '../utils/routing';
-import { buildInitialRouteSegments, verifyLampsForSegments } from '../utils/routeOptimizer';
+import { RouteResult, RoutePlace } from '../types/routing';
 
 export type AppMode = 'INSPECT' | 'ROUTING';
 
 interface UseRoutingParams {
   appMode: AppMode;
-  transportMode: 'Driving' | 'Walking' | 'Cycling';
-  buildingPolygons: BuildingPolygon[];
+  transportMode?: 'Walking';
+  buildingPolygons?: BuildingPolygon[];
 }
 
-export function useRouting({ appMode, transportMode, buildingPolygons }: UseRoutingParams) {
+function getCoordinatesEvery100m(polylines: LatLng[][]): LatLng[] {
+  const sampledPoints: LatLng[] = [];
+
+  polylines.forEach(polyline => {
+    if (polyline.length < 2) return;
+    try {
+      const turfCoords = polyline.map(p => [p.longitude, p.latitude]);
+      const line = turf.lineString(turfCoords);
+      const totalLength = turf.length(line, { units: 'meters' });
+      const interval = 100;
+
+      for (let distance = 0; distance <= totalLength; distance += interval) {
+        const point = turf.along(line, distance, { units: 'meters' });
+        const [longitude, latitude] = point.geometry.coordinates;
+        sampledPoints.push({ latitude, longitude });
+      }
+
+      // Always include the endpoint
+      const lastPt = polyline[polyline.length - 1];
+      sampledPoints.push(lastPt);
+    } catch (err) {
+      console.warn('Error sampling polyline coordinates:', err);
+    }
+  });
+
+  return sampledPoints;
+}
+
+export function useRouting({ appMode }: UseRoutingParams) {
   const [selectedOrigin, setSelectedOriginState] = useState<LatLng | null>(null);
   const [selectedDestination, setSelectedDestinationState] = useState<LatLng | null>(null);
-  const [currentRoute, setCurrentRoute] = useState<RouteResult>(EMPTY_ROUTE);
-  const [alternativeRoute, setAlternativeRoute] = useState<RouteResult | null>(null);
+  const [quickRoute, setQuickRoute] = useState<RouteResult | null>(null);
+  const [safeRoute, setSafeRoute] = useState<RouteResult | null>(null);
+  const [lamps, setLamps] = useState<LatLng[]>([]);
+  const [places, setPlaces] = useState<RoutePlace[]>([]);
   const [isLoadingRoute, setIsLoadingRoute] = useState(false);
+  const [isLoadingPlaces, setIsLoadingPlaces] = useState(false);
 
-  const buildingPolygonsRef = useRef(buildingPolygons);
+  // Clear routing state and abort active tasks when switching to INSPECT
   useEffect(() => {
-    buildingPolygonsRef.current = buildingPolygons;
-  }, [buildingPolygons]);
+    if (appMode === 'INSPECT') {
+      clearRoute();
+    }
+  }, [appMode]);
 
   useEffect(() => {
     if (appMode !== 'ROUTING' || !selectedOrigin || !selectedDestination) return;
@@ -33,113 +65,186 @@ export function useRouting({ appMode, transportMode, buildingPolygons }: UseRout
 
     (async () => {
       setIsLoadingRoute(true);
-      setAlternativeRoute(null);
+      setIsLoadingPlaces(false);
+      setQuickRoute(null);
+      setSafeRoute(null);
+      setLamps([]);
+      setPlaces([]);
 
-      // 1. Calculate OSRM route
-      const defaultRoute = await calculateRoute(
-        selectedOrigin,
-        selectedDestination,
-        transportMode,
-        'Fastest',
-        buildingPolygonsRef.current,
-      );
-      if (cancelled) return;
-      
-      // 2. Phase 1: Split into initial red/green/gray segments based on power status
       try {
-        const initialSegments = await buildInitialRouteSegments(defaultRoute.coordinates, controller.signal);
-        defaultRoute.segments = initialSegments;
-        defaultRoute.status = initialSegments.some(s => s.status === 'DANGER') 
-          ? 'DANGER' 
-          : initialSegments.some(s => s.status === 'UNKNOWN') 
-            ? 'UNKNOWN' 
-            : 'SAFE';
-      } catch (err) {
-        console.warn('Error processing initial default route segments:', err);
-      }
+        const [resQuick, resSafe] = await Promise.all([
+          fetch('https://svitliachok.api.slupx.site/api/v1/routing/path', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              start_lat: selectedOrigin.latitude,
+              start_lon: selectedOrigin.longitude,
+              end_lat: selectedDestination.latitude,
+              end_lon: selectedDestination.longitude,
+              route_type: 'quick',
+            }),
+            signal: controller.signal,
+          }),
+          fetch('https://svitliachok.api.slupx.site/api/v1/routing/path', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              start_lat: selectedOrigin.latitude,
+              start_lon: selectedOrigin.longitude,
+              end_lat: selectedDestination.latitude,
+              end_lon: selectedDestination.longitude,
+              route_type: 'safe',
+            }),
+            signal: controller.signal,
+          }),
+        ]);
 
-      // 3. Immediately display the initial route (built and split)
-      setCurrentRoute({ ...defaultRoute });
-      setIsLoadingRoute(false);
-
-      // 4. Phase 2: In the background, query Overpass lamps for those defined segments
-      try {
-        const { segments: finalSegments, lamps } = await verifyLampsForSegments(defaultRoute.segments, controller.signal);
-        if (!cancelled) {
-          defaultRoute.segments = finalSegments;
-          defaultRoute.lamps = lamps;
-          defaultRoute.status = finalSegments.some(s => s.status === 'DANGER') 
-            ? 'DANGER' 
-            : finalSegments.some(s => s.status === 'UNKNOWN') 
-              ? 'UNKNOWN' 
-              : 'SAFE';
-          setCurrentRoute({ ...defaultRoute });
-        }
-      } catch (err) {
-        console.warn('Error verifying default route lamps:', err);
-      }
-
-      // Check if we need an alternative route
-      if (defaultRoute.status === 'UNKNOWN' || defaultRoute.status === 'DANGER') {
-        const altRoute = await calculateRoute(
-          selectedOrigin,
-          selectedDestination,
-          transportMode,
-          'Illuminated',
-          buildingPolygonsRef.current,
-        );
         if (cancelled) return;
 
-        // Phase 1 for altRoute
-        try {
-          const initialAltSegments = await buildInitialRouteSegments(altRoute.coordinates, controller.signal);
-          altRoute.segments = initialAltSegments;
-          altRoute.status = initialAltSegments.some(s => s.status === 'DANGER') 
-            ? 'DANGER' 
-            : initialAltSegments.some(s => s.status === 'UNKNOWN') 
-              ? 'UNKNOWN' 
-              : 'SAFE';
-        } catch (err) {
-          console.warn('Error processing initial alt route segments:', err);
+        if (!resQuick.ok || !resSafe.ok) {
+          throw new Error('Failed to fetch routes from server');
         }
 
-        // Render altRoute initially
+        const quickGj = await resQuick.json();
+        const safeGj = await resSafe.json();
+
+        if (cancelled) return;
+
+        // Parse quick route
+        const quickPolylines: LatLng[][] = [];
+        let quickKm = 0;
+        const quickFeatures = quickGj.features || [];
+        quickFeatures.forEach((f: any) => {
+          quickKm += f.properties?.km || 0;
+          if (f.geometry?.type === 'LineString') {
+            const line = f.geometry.coordinates.map((c: number[]) => ({
+              latitude: c[1],
+              longitude: c[0]
+            }));
+            quickPolylines.push(line);
+          }
+        });
+
+        const quickRouteResult: RouteResult = {
+          polylines: quickPolylines,
+          distance: quickKm * 1000,
+          duration: (quickKm / 5) * 3600, // 5 km/h walking speed
+          geojsonFeatures: quickFeatures,
+        };
+
+        // Parse safe route
+        const safePolylines: LatLng[][] = [];
+        let safeKm = 0;
+        const safeFeatures = safeGj.features || [];
+        safeFeatures.forEach((f: any) => {
+          safeKm += f.properties?.km || 0;
+          if (f.geometry?.type === 'LineString') {
+            const line = f.geometry.coordinates.map((c: number[]) => ({
+              latitude: c[1],
+              longitude: c[0]
+            }));
+            safePolylines.push(line);
+          }
+        });
+
+        const safeRouteResult: RouteResult = {
+          polylines: safePolylines,
+          distance: safeKm * 1000,
+          duration: (safeKm / 5) * 3600, // 5 km/h walking speed
+          geojsonFeatures: safeFeatures,
+        };
+
+        if (cancelled) return;
+
+        setQuickRoute(quickRouteResult);
+        setSafeRoute(safeRouteResult);
+
+        // Calculate 100m coordinates along both routes and fetch nearby places
+        const sampledPoints = getCoordinatesEvery100m([...quickPolylines, ...safePolylines]);
+
+        if (sampledPoints.length > 0) {
+          setIsLoadingPlaces(true);
+          const placesPromises = sampledPoints.map(pt =>
+            fetch(`https://svitlo-finder.xyz/api/v1/nearby?lat=${pt.latitude}&lng=${pt.longitude}&radius=50`, {
+              signal: controller.signal,
+            })
+              .then(res => res.ok ? res.json() : [])
+              .catch(() => [])
+          );
+
+          Promise.all(placesPromises).then(results => {
+            if (cancelled) return;
+            const allPlaces: RoutePlace[] = [];
+            const seenIds = new Set<number>();
+            results.flat().forEach((place: any) => {
+              if (place && place.id !== undefined && !seenIds.has(place.id)) {
+                seenIds.add(place.id);
+                allPlaces.push(place);
+              }
+            });
+            setPlaces(allPlaces);
+            setIsLoadingPlaces(false);
+          }).catch(err => {
+            console.warn('Error fetching nearby places:', err);
+            setIsLoadingPlaces(false);
+          });
+        }
+
+        // Fetch lamps near the combined routes
+        const allFeatures = [...quickFeatures, ...safeFeatures];
+        if (allFeatures.length > 0) {
+          const resLamps = await fetch('https://svitliachok.api.slupx.site/api/v1/lighting/lamps-near-route', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              features: allFeatures,
+              radius_m: 40,
+            }),
+            signal: controller.signal,
+          });
+
+          if (cancelled) return;
+
+          if (resLamps.ok) {
+            const lampsGj = await resLamps.json();
+            const lampsCoords: LatLng[] = (lampsGj.features || [])
+              .filter((f: any) => f.geometry?.type === 'Point')
+              .map((f: any) => ({
+                latitude: f.geometry.coordinates[1],
+                longitude: f.geometry.coordinates[0],
+              }));
+
+            if (cancelled) return;
+            setLamps(lampsCoords);
+          }
+        }
+      } catch (err: any) {
+        if (err.name === 'AbortError') {
+          // Silent ignore aborts
+          return;
+        }
+        console.warn('Routing hook error:', err);
+      } finally {
         if (!cancelled) {
-          if (Math.abs(altRoute.distance - defaultRoute.distance) > 10 || altRoute.status !== defaultRoute.status) {
-            setAlternativeRoute({ ...altRoute });
-          }
-        }
-
-        // Phase 2 for altRoute (background lamp check)
-        try {
-          const { segments: finalAltSegments, lamps: altLamps } = await verifyLampsForSegments(altRoute.segments, controller.signal);
-          if (!cancelled) {
-            altRoute.segments = finalAltSegments;
-            altRoute.lamps = altLamps;
-            altRoute.status = finalAltSegments.some(s => s.status === 'DANGER') 
-              ? 'DANGER' 
-              : finalAltSegments.some(s => s.status === 'UNKNOWN') 
-                ? 'UNKNOWN' 
-                : 'SAFE';
-            
-            if (Math.abs(altRoute.distance - defaultRoute.distance) > 10 || altRoute.status !== defaultRoute.status) {
-              setAlternativeRoute({ ...altRoute });
-            }
-          }
-        } catch (err) {
-          console.warn('Error verifying alt route lamps:', err);
+          setIsLoadingRoute(false);
         }
       }
     })();
 
-    return () => { cancelled = true; controller.abort(); };
-  }, [selectedOrigin, selectedDestination, transportMode, appMode]);
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [selectedOrigin, selectedDestination, appMode]);
 
   const setOrigin = (coord: LatLng) => {
     setSelectedOriginState(coord);
     setSelectedDestinationState(null);
-    setCurrentRoute(EMPTY_ROUTE);
-    setAlternativeRoute(null);
+    setQuickRoute(null);
+    setSafeRoute(null);
+    setLamps([]);
+    setPlaces([]);
+    setIsLoadingPlaces(false);
   };
 
   const setDestination = (coord: LatLng) => {
@@ -149,25 +254,25 @@ export function useRouting({ appMode, transportMode, buildingPolygons }: UseRout
   const clearRoute = () => {
     setSelectedOriginState(null);
     setSelectedDestinationState(null);
-    setCurrentRoute(EMPTY_ROUTE);
-    setAlternativeRoute(null);
-  };
-
-  const swapAlternative = () => {
-    if (!alternativeRoute) return;
-    setAlternativeRoute(currentRoute);
-    setCurrentRoute(alternativeRoute);
+    setQuickRoute(null);
+    setSafeRoute(null);
+    setLamps([]);
+    setPlaces([]);
+    setIsLoadingRoute(false);
+    setIsLoadingPlaces(false);
   };
 
   return {
     selectedOrigin,
     selectedDestination,
-    currentRoute,
-    alternativeRoute,
+    quickRoute,
+    safeRoute,
+    lamps,
+    places,
     isLoadingRoute,
+    isLoadingPlaces,
     setOrigin,
     setDestination,
     clearRoute,
-    swapAlternative,
   };
 }

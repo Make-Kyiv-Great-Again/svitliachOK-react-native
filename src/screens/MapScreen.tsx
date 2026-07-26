@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { StyleSheet, View, Text, ActivityIndicator, TouchableOpacity, Keyboard } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, MapPressEvent, Region } from 'react-native-maps';
@@ -21,7 +21,8 @@ import { RouteLayer } from '../components/RouteLayer';
 import { SavedLocationsLayer } from '../components/SavedLocationsLayer';
 import { BuildingsLayer } from '../components/BuildingsLayer';
 import { SaveLocationSheet } from '../components/SaveLocationSheet';
-import { darkMapStyle } from '../theme/mapStyles';
+import { darkMapStyle, poiHiddenStyle, darkMapStyleNoPOIs } from '../theme/mapStyles';
+import { RoutePlace } from '../types/routing';
 
 const KYIV_CENTER = {
   latitude: 50.4501,
@@ -44,24 +45,54 @@ export const MapScreen = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isFetchingBuildings, setIsFetchingBuildings] = useState(false);
 
+  const lastScannedRegionRef = useRef<Region | null>(null);
+  const scanTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
+    };
+  }, []);
+
   // Inspect State
   const [inspectedLocation, setInspectedLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [inspectedStatus, setInspectedStatus] = useState<StatusResponse | null>(null);
   const [isInspecting, setIsInspecting] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
+  const [selectedPlace, setSelectedPlace] = useState<RoutePlace | null>(null);
+
+  // Clear selected place if routes are cleared
+  useEffect(() => {
+    if (!quickRoute && !safeRoute) {
+      setSelectedPlace(null);
+    }
+  }, [quickRoute, safeRoute]);
+  
+  const isPressingPlaceRef = useRef(false);
+
+  const handlePlacePress = (place: RoutePlace) => {
+    isPressingPlaceRef.current = true;
+    setSelectedPlace(place);
+    setTimeout(() => {
+      isPressingPlaceRef.current = false;
+    }, 100);
+  };
+
   const [isSaveSheetOpen, setIsSaveSheetOpen] = useState(false);
 
   // Routing Hook
   const {
     selectedOrigin,
     selectedDestination,
-    currentRoute,
-    alternativeRoute,
+    quickRoute,
+    safeRoute,
+    lamps,
+    places,
     isLoadingRoute,
+    isLoadingPlaces,
     setOrigin,
     setDestination,
     clearRoute,
-    swapAlternative,
   } = useRouting({ appMode, transportMode, buildingPolygons });
 
   // Search Hook
@@ -88,6 +119,8 @@ export const MapScreen = () => {
   }, []);
 
   const handleMapPress = async (e: MapPressEvent) => {
+    if (isPressingPlaceRef.current) return;
+
     if (isSearchOpen) {
       closeSearch();
       Keyboard.dismiss();
@@ -122,17 +155,42 @@ export const MapScreen = () => {
   };
 
   const handleRegionChange = async (region: Region) => {
-    // Commented out to avoid scanning every building during map movement
+    // Zoom limit threshold (requires the user to zoom in closer to trigger building analysis)
+    if (region.latitudeDelta > 0.015) return;
 
-    if (region.latitudeDelta > 0.05) return;
-    const south = region.latitude - region.latitudeDelta / 2;
-    const north = region.latitude + region.latitudeDelta / 2;
-    const west = region.longitude - region.longitudeDelta / 2;
-    const east = region.longitude + region.longitudeDelta / 2;
-    setIsFetchingBuildings(true);
-    await syncOutagesForRegion(south, west, north, east);
-    setIsFetchingBuildings(false);
+    // Check if map movement is significant (avoid minor shifts triggering infinite loops)
+    if (lastScannedRegionRef.current) {
+      const latDiff = Math.abs(region.latitude - lastScannedRegionRef.current.latitude);
+      const lngDiff = Math.abs(region.longitude - lastScannedRegionRef.current.longitude);
+      const deltaDiff = Math.abs(region.latitudeDelta - lastScannedRegionRef.current.latitudeDelta);
+      
+      const threshold = region.latitudeDelta * 0.20; // 20% shift threshold
+      
+      if (latDiff < threshold && lngDiff < threshold && deltaDiff < threshold) {
+        return;
+      }
+    }
 
+    if (scanTimeoutRef.current) {
+      clearTimeout(scanTimeoutRef.current);
+    }
+
+    scanTimeoutRef.current = setTimeout(async () => {
+      lastScannedRegionRef.current = region;
+      const south = region.latitude - region.latitudeDelta / 2;
+      const north = region.latitude + region.latitudeDelta / 2;
+      const west = region.longitude - region.longitudeDelta / 2;
+      const east = region.longitude + region.longitudeDelta / 2;
+
+      setIsFetchingBuildings(true);
+      try {
+        await syncOutagesForRegion(south, west, north, east);
+      } catch (err) {
+        console.warn('Error syncing outages for region:', err);
+      } finally {
+        setIsFetchingBuildings(false);
+      }
+    }, 600); // 600ms debounce
   };
 
   const handleSelectSearchResult = async (result: any) => {
@@ -181,7 +239,8 @@ export const MapScreen = () => {
         onPress={handleMapPress}
         onRegionChangeComplete={handleRegionChange}
         userInterfaceStyle={colors.mapStyle}
-        customMapStyle={isDarkMode ? darkMapStyle : []}
+        customMapStyle={isDarkMode ? darkMapStyleNoPOIs : poiHiddenStyle}
+        showsPointsOfInterest={false}
       >
         {appMode === 'INSPECT' && inspectedLocation && !inspectedSavedLoc && (
           <Marker coordinate={inspectedLocation}>
@@ -191,13 +250,18 @@ export const MapScreen = () => {
 
         {appMode === 'ROUTING' && (
           <RouteLayer
+            key="route-layer"
             selectedOrigin={selectedOrigin}
             selectedDestination={selectedDestination}
-            currentRoute={currentRoute}
+            quickRoute={quickRoute}
+            safeRoute={safeRoute}
+            lamps={lamps}
+            places={places}
+            onPlacePress={handlePlacePress}
           />
         )}
 
-        <BuildingsLayer buildings={buildingPolygons} />
+        <BuildingsLayer buildings={buildingPolygons} onPress={handleMapPress} />
 
         {/* Always show saved location pins */}
         <SavedLocationsLayer
@@ -254,13 +318,18 @@ export const MapScreen = () => {
         </View>
       )}
 
-      {/* Buildings Fetching Indicator */}
-      {isFetchingBuildings && (
+      {/* Fetching Indicators (Places loading has priority) */}
+      {isLoadingPlaces ? (
+        <View style={[styles.fetchingOverlay, { top: topPadding + 56, backgroundColor: colors.surfaceOpaque }]}>
+          <ActivityIndicator size="small" color="#06b6d4" />
+          <Text style={[styles.fetchingText, { color: colors.textPrimary }]}>Loading places...</Text>
+        </View>
+      ) : isFetchingBuildings ? (
         <View style={[styles.fetchingOverlay, { top: topPadding + 56, backgroundColor: colors.surfaceOpaque }]}>
           <ActivityIndicator size="small" color={colors.primary} />
           <Text style={[styles.fetchingText, { color: colors.textPrimary }]}>Scanning area...</Text>
         </View>
-      )}
+      ) : null}
 
       {/* Error Banner */}
       {errorMsg && (
@@ -272,13 +341,15 @@ export const MapScreen = () => {
       {/* Routing Control Panel */}
       {appMode === 'ROUTING' && selectedOrigin && selectedDestination && (
         <ControlPanel
-          distance={currentRoute.distance}
-          duration={currentRoute.duration}
-          routeStatus={currentRoute.status}
-          hasAlternative={alternativeRoute !== null}
-          onSwapRoute={swapAlternative}
-          onClear={clearRoute}
-          onRebuild={() => { }}
+          quickDuration={quickRoute?.duration}
+          quickDistance={quickRoute?.distance}
+          safeDuration={safeRoute?.duration}
+          safeDistance={safeRoute?.distance}
+          selectedPlace={selectedPlace}
+          onClear={() => {
+            clearRoute();
+            setSelectedPlace(null);
+          }}
         />
       )}
 

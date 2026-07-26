@@ -159,3 +159,20 @@ export const darkMapStyle = [
     ]
   }
 ];
+
+export const poiHiddenStyle = [
+  {
+    "featureType": "poi",
+    "elementType": "labels",
+    "stylers": [
+      {
+        "visibility": "off"
+      }
+    ]
+  }
+];
+
+export const darkMapStyleNoPOIs = [
+  ...darkMapStyle,
+  ...poiHiddenStyle
+];

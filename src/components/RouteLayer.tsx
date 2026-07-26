@@ -1,28 +1,48 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Marker, Polyline, Circle } from 'react-native-maps';
-import { RouteResult } from '../types/routing';
+import { Marker, Polyline, Circle, Polygon } from 'react-native-maps';
+import { Ionicons } from '@expo/vector-icons';
+import { RouteResult, RoutePlace } from '../types/routing';
 
 interface RouteLayerProps {
   selectedOrigin: { latitude: number; longitude: number } | null;
   selectedDestination: { latitude: number; longitude: number } | null;
-  currentRoute: RouteResult;
+  quickRoute: RouteResult | null;
+  safeRoute: RouteResult | null;
+  lamps: { latitude: number; longitude: number }[];
+  places: RoutePlace[];
+  onPlacePress: (place: RoutePlace) => void;
 }
+
+const getIconName = (type?: string): any => {
+  const t = type?.toLowerCase() || '';
+  if (t.includes('cafe') || t.includes('coffee') || t.includes('tea')) return 'cafe';
+  if (t.includes('restaurant') || t.includes('food') || t.includes('dining') || t.includes('fast_food')) return 'restaurant';
+  if (t.includes('pub') || t.includes('bar') || t.includes('beer')) return 'beer';
+  if (t.includes('gym') || t.includes('fitness') || t.includes('sport') || t.includes('leisure')) return 'barbell';
+  if (t.includes('shop') || t.includes('supermarket') || t.includes('grocery') || t.includes('convenience') || t.includes('market')) return 'cart';
+  if (t.includes('library') || t.includes('school') || t.includes('book')) return 'book';
+  return 'business';
+};
 
 export const RouteLayer: React.FC<RouteLayerProps> = ({
   selectedOrigin,
   selectedDestination,
-  currentRoute,
+  quickRoute,
+  safeRoute,
+  lamps,
+  places,
+  onPlacePress,
 }) => {
   return (
     <>
       {selectedOrigin && (
         <Marker
-          key={`origin-${selectedOrigin.latitude}-${selectedOrigin.longitude}`}
+          key="origin-marker"
           coordinate={selectedOrigin}
           title="Origin"
           anchor={{ x: 0.5, y: 1 }}
-          zIndex={2}
+          zIndex={5}
         >
           <View style={styles.markerContainer}>
             <View style={[styles.markerRing, { backgroundColor: '#00e676' }]}>
@@ -35,11 +55,11 @@ export const RouteLayer: React.FC<RouteLayerProps> = ({
 
       {selectedDestination && (
         <Marker
-          key={`dest-${selectedDestination.latitude}-${selectedDestination.longitude}`}
+          key="destination-marker"
           coordinate={selectedDestination}
           title="Destination"
           anchor={{ x: 0.5, y: 1 }}
-          zIndex={2}
+          zIndex={5}
         >
           <View style={styles.markerContainer}>
             <View style={[styles.markerRing, { backgroundColor: '#ff3b30' }]}>
@@ -50,17 +70,11 @@ export const RouteLayer: React.FC<RouteLayerProps> = ({
         </Marker>
       )}
 
-      {currentRoute.segments.map((segment, index) => (
+      {quickRoute && quickRoute.polylines.map((coords, index) => (
         <Polyline
-          key={`route-segment-${currentRoute.distance}-${index}`}
-          coordinates={segment.coordinates}
-          strokeColor={
-            segment.status === 'DANGER'
-              ? '#ef4444'
-              : segment.status === 'UNKNOWN'
-                ? '#94a3b8'
-                : '#00e676'
-          }
+          key={`quick-polyline-${index}`}
+          coordinates={coords}
+          strokeColor="#F59E0B"
           strokeWidth={6}
           lineJoin="round"
           lineCap="round"
@@ -68,15 +82,26 @@ export const RouteLayer: React.FC<RouteLayerProps> = ({
         />
       ))}
 
-      {currentRoute.lamps && currentRoute.lamps.map((lamp, index) => {
-        const isYellow = lamp.status === 'SAFE' || lamp.status === 'UNKNOWN';
-        const innerFill = isYellow ? 'rgba(253, 224, 71, 0.95)' : 'rgba(200, 200, 200, 0.9)';
-        const innerStroke = isYellow ? '#facc15' : '#a1a1aa'; // yellow-400 or zinc-400
-        const outerFill = isYellow ? 'rgba(253, 224, 71, 0.15)' : 'rgba(200, 200, 200, 0.1)';
-        const outerStroke = isYellow ? 'rgba(234, 179, 8, 0.25)' : 'rgba(161, 161, 170, 0.2)';
+      {safeRoute && safeRoute.polylines.map((coords, index) => (
+        <Polyline
+          key={`safe-polyline-${index}`}
+          coordinates={coords}
+          strokeColor="#10B981"
+          strokeWidth={6}
+          lineJoin="round"
+          lineCap="round"
+          zIndex={2}
+        />
+      ))}
+
+      {lamps.map((lamp, index) => {
+        const innerFill = 'rgba(253, 224, 71, 0.95)';
+        const innerStroke = '#facc15'; // yellow-400
+        const outerFill = 'rgba(253, 224, 71, 0.15)';
+        const outerStroke = 'rgba(234, 179, 8, 0.25)';
 
         return (
-          <React.Fragment key={`lamp-group-${lamp.latitude}-${lamp.longitude}-${index}`}>
+          <React.Fragment key={`lamp-group-${index}`}>
             {/* Outer Glow Halo */}
             <Circle
               center={lamp}
@@ -84,7 +109,7 @@ export const RouteLayer: React.FC<RouteLayerProps> = ({
               fillColor={outerFill}
               strokeColor={outerStroke}
               strokeWidth={1}
-              zIndex={2}
+              zIndex={3}
             />
             {/* Inner Shiny Bulb */}
             <Circle
@@ -93,11 +118,28 @@ export const RouteLayer: React.FC<RouteLayerProps> = ({
               fillColor={innerFill}
               strokeColor={innerStroke}
               strokeWidth={1.5}
-              zIndex={3}
+              zIndex={4}
             />
           </React.Fragment>
         );
       })}
+
+      {places.map((place) => (
+        <Marker
+          key={`place-${place.id}`}
+          coordinate={{ latitude: place.lat, longitude: place.lng }}
+          anchor={{ x: 0.5, y: 0.5 }}
+          zIndex={3}
+          onPress={(e) => {
+            e.stopPropagation();
+            onPlacePress(place);
+          }}
+        >
+          <View style={styles.placeMarker}>
+            <Ionicons name={getIconName(place.type)} size={14} color="#ffffff" />
+          </View>
+        </Marker>
+      ))}
     </>
   );
 };
@@ -138,5 +180,20 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     marginTop: -1, // slight optical adjustment
+  },
+  placeMarker: {
+    width: 24,
+    height: 24,
+    borderRadius: 5,
+    backgroundColor: '#06b6d4', // cyan-500
+    borderWidth: 1.5,
+    borderColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1.5 },
+    shadowOpacity: 0.2,
+    shadowRadius: 1.5,
+    elevation: 3,
   },
 });

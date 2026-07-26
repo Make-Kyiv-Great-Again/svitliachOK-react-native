@@ -1,13 +1,13 @@
-import React from 'react';
-import { Polygon } from 'react-native-maps';
+import { Polygon, MapPressEvent } from 'react-native-maps';
 import { BuildingPolygon } from '../types/api';
 import { useTheme } from '../theme/useTheme';
 
 interface BuildingsLayerProps {
   buildings: BuildingPolygon[];
+  onPress: (e: MapPressEvent) => void;
 }
 
-export const BuildingsLayer: React.FC<BuildingsLayerProps> = ({ buildings }) => {
+export const BuildingsLayer: React.FC<BuildingsLayerProps> = ({ buildings, onPress }) => {
   const { isDarkMode } = useTheme();
 
   return (
@@ -40,6 +40,7 @@ export const BuildingsLayer: React.FC<BuildingsLayerProps> = ({ buildings }) => 
             strokeColor={strokeColor}
             strokeWidth={1}
             tappable={true}
+            onPress={onPress}
           />
         );
       })}

@@ -7,6 +7,9 @@
     "pathStart": "Tap on the map to set starting point",
     "pathDest": "Tap on the map to set destination",
     "errorNoData": "No data available for this location.",
+    "feedbackQuestion": "Does this store have electricity?",
+    "yes": "Yes",
+    "no": "No",
     "status": {
       "on": "Active Power",
       "off": "No Power",
@@ -18,6 +21,10 @@
     "title": "Route Status Summary",
     "clear": "Clear",
     "rebuild": "Rebuild",
+    "quickRoute": "Quick",
+    "safeRoute": "Safe",
+    "streetLamps": "Street lamps",
+    "nearRoute": "near route",
     "mode": {
       "driving": "Driving",
       "walking": "Walking"

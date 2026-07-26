@@ -88,44 +88,51 @@ export const MapTopBar: React.FC<MapTopBarProps> = ({
           )}
         </View>
       ) : (
-        <View style={[styles.topBarWrapper, { backgroundColor: colors.surface, shadowColor: colors.shadow }]}>
-          <View style={styles.topBar}>
+        <>
+          <View style={[styles.topBarWrapper, { backgroundColor: colors.surface, shadowColor: colors.shadow }]}>
+            <View style={styles.topBar}>
+              <TouchableOpacity
+                style={[styles.modeButton, appMode === 'INSPECT' && [styles.modeButtonActive, { backgroundColor: colors.selected }]]}
+                onPress={() => onModeChange('INSPECT')}
+              >
+                <Text style={[styles.modeButtonText, { color: colors.textSecondary }, appMode === 'INSPECT' && [styles.modeButtonTextActive, { color: colors.textPrimary }]]}>
+                  {t('map.modeInspect')}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modeButton, appMode === 'ROUTING' && [styles.modeButtonActive, { backgroundColor: colors.selected }]]}
+                onPress={() => onModeChange('ROUTING')}
+              >
+                <Text style={[styles.modeButtonText, { color: colors.textSecondary }, appMode === 'ROUTING' && [styles.modeButtonTextActive, { color: colors.textPrimary }]]}>
+                  {t('map.modePaths')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
             <TouchableOpacity
-              style={[styles.modeButton, appMode === 'INSPECT' && [styles.modeButtonActive, { backgroundColor: colors.selected }]]}
-              onPress={() => onModeChange('INSPECT')}
+              style={[styles.searchIconBtn, { backgroundColor: colors.surface }]}
+              onPress={onSearchOpen}
             >
-              <Text style={[styles.modeButtonText, { color: colors.textSecondary }, appMode === 'INSPECT' && [styles.modeButtonTextActive, { color: colors.textPrimary }]]}>
-                {t('map.modeInspect')}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.modeButton, appMode === 'ROUTING' && [styles.modeButtonActive, { backgroundColor: colors.selected }]]}
-              onPress={() => onModeChange('ROUTING')}
-            >
-              <Text style={[styles.modeButtonText, { color: colors.textSecondary }, appMode === 'ROUTING' && [styles.modeButtonTextActive, { color: colors.textPrimary }]]}>
-                {t('map.modePaths')}
-              </Text>
+              <Ionicons name="search" size={20} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
-            style={[styles.searchIconBtn, { backgroundColor: colors.surface }]}
-            onPress={onSearchOpen}
-          >
-            <Ionicons name="search" size={20} color={colors.textSecondary} />
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {appMode === 'ROUTING' && !isSearchOpen && (!selectedOrigin || !selectedDestination) && (
-        <View style={[styles.instructionContainer, { backgroundColor: colors.surface, shadowColor: colors.shadow }]}>
-          {!selectedOrigin && !selectedDestination && (
-            <Text style={[styles.instructionText, { color: colors.textSecondary }]}>{t('map.pathStart')}</Text>
-          )}
-          {selectedOrigin && !selectedDestination && (
-            <Text style={[styles.instructionText, { color: colors.textSecondary }]}>{t('map.pathDest')}</Text>
-          )}
-        </View>
+          {/*
+          <View style={[styles.feedbackContainer, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }]}>
+            <Text style={[styles.feedbackText, { color: colors.textPrimary }]}>
+              {t('map.feedbackQuestion')}
+            </Text>
+            <View style={styles.feedbackButtonRow}>
+              <TouchableOpacity style={[styles.feedbackButton, { backgroundColor: '#10b981' }]} activeOpacity={0.8}>
+                <Text style={styles.feedbackButtonText}>{t('map.yes')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.feedbackButton, { backgroundColor: '#ef4444' }]} activeOpacity={0.8}>
+                <Text style={styles.feedbackButtonText}>{t('map.no')}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+          */}
+        </>
       )}
     </View>
   );
@@ -237,5 +244,40 @@ const styles = StyleSheet.create({
   instructionText: {
     fontWeight: '600',
     fontSize: 12,
+  },
+  feedbackContainer: {
+    width: '90%',
+    padding: 16,
+    borderRadius: 16,
+    marginTop: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  feedbackText: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  feedbackButtonRow: {
+    flexDirection: 'row',
+    width: '100%',
+  },
+  feedbackButton: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 6,
+  },
+  feedbackButtonText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });
